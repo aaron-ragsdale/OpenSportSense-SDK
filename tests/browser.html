@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>SDK IndexedDB smoke test</title><h1>IndexedDB smoke test</h1><pre id="result" role="status">Running…</pre>
+<script type="module">
+import {createWorkspace} from '../src/index.js';
+const id=Date.now()+'-'+Math.random().toString(36).slice(2), name='oss-test-'+id, restored=name+'-restore';
+let a,b;const out=document.getElementById('result'), lines=[];
+function check(condition,description){if(!condition)throw Error(description);lines.push('PASS: '+description);out.textContent=lines.join('\n');}
+function removeDB(name){return new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=resolve;r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Cleanup blocked'));});}
+try {
+  a=createWorkspace({dbName:name});
+  await a.saveProfile({id:'profile-1',data:{label:'Test'}});
+  await a.saveSession({id:'session-1',appId:'reaction-time-cv',profileId:'profile-1',data:{metrics:{meanMs:420}}});
+  await a.close(); a=createWorkspace({dbName:name});
+  check((await a.getSessions()).length===1,'session survives reopening database');
+  const backup=await a.exportBackup(); b=createWorkspace({dbName:restored});
+  let r=await b.importBackup(backup);check(r.imported===2,'restore all records in another database');
+  r=await b.importBackup(backup);check(r.duplicates===2,'duplicate import is safe');
+  const broken=JSON.parse(backup);broken.records.push({...broken.records[0],id:'bad',data:[]});
+  let rejected=false;try{await b.importBackup(JSON.stringify(broken));}catch{rejected=true;}
+  check(rejected&&(await b.list()).length===2,'invalid backup makes no writes');
+  await b.saveProfile({id:'profile-1',data:{label:'Changed'}});
+  r=await b.importBackup(backup);check(r.conflicts.length===1&&(await b.get('profile','profile-1')).data.label==='Changed','local conflicts preserved');
+  await a.close();await b.close();await removeDB(name);await removeDB(restored);
+  out.textContent+='\nAll checks passed.';
+  document.body.dataset.test='passed';
+}catch(e){out.textContent+='\nFAIL: '+e.message;document.body.dataset.test='failed';}
+</script></html>

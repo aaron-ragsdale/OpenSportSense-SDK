@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenSportSense SDK | Storage demo</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f8fa;color:#162234}main{max-width:840px;margin:auto;padding:40px 20px}h1{line-height:1.15;letter-spacing:-.04em;margin:0 0 12px}h2{font-size:1.15rem;margin:0 0 12px}p{color:#4b5b70}section{background:white;border:1px solid #dce3eb;border-radius:12px;padding:20px;margin:18px 0}.actions{display:flex;gap:10px;flex-wrap:wrap}button{font:inherit;font-weight:600;padding:10px 15px;border:1px solid #c5d2df;border-radius:7px;background:white;color:#134575;cursor:pointer}button.primary{background:#185d9a;color:white;border-color:#185d9a}button:disabled{opacity:.5;cursor:wait}button:focus-visible,a:focus-visible{outline:3px solid #76b8ed;outline-offset:3px}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:9px;border-bottom:1px solid #e2e8ef}th{font-size:.85rem;color:#4b5b70}#status{white-space:pre-wrap;overflow-wrap:anywhere;min-height:24px}.scroll{overflow:auto}small{color:#4b5b70}a{color:#185d9a}
+</style></head><body><main>
+<h1>OpenSportSense SDK</h1><p>Local storage demonstration. Add simulated reaction sessions, refresh to see them persist, and export or restore a portable workspace. This demo uses a separate test database.</p>
+<section><h2>Workspace</h2><div class="actions"><button class="primary" id="save">Add sample session</button><button id="backup">Export backup</button><button id="restore">Import backup</button><button id="persist">Request persistence</button></div>
+<input id="file" type="file" accept=".json,application/json" hidden><p id="status" role="status" aria-live="polite">Loading workspace…</p><small>Backups are unencrypted. Do not upload confidential data to the demo.</small></section>
+<section><h2>Session history <span id="count"></span></h2><div class="scroll"><table><thead><tr><th>Date</th><th>App</th><th>Reaction time</th><th>Hits</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<p><a href="tests/browser.html">Run browser storage smoke test</a> · <a href="https://github.com/aaron-ragsdale/OpenSportSense-SDK">Source and documentation</a></p>
+</main><script type="module">
+import {createWorkspace} from './src/index.js';
+const $=id=>document.getElementById(id);
+const buttons=[...document.querySelectorAll('button')];
+let oss;
+const report=message=>{$('status').textContent=message;};
+async function render(){
+  const sessions=await oss.getSessions();
+  $('count').textContent='('+sessions.length+')'; $('rows').replaceChildren();
+  for(const s of sessions){
+    const tr=document.createElement('tr');
+    for(const value of [new Date(s.createdAt).toLocaleString(),s.appId,s.data.metrics?.meanReactionMs==null?'—':s.data.metrics.meanReactionMs+' ms',s.data.metrics?.hits??'—']){
+      const td=document.createElement('td');td.textContent=String(value);tr.append(td);
+    }
+    $('rows').append(tr);
+  }
+}
+async function act(fn){buttons.forEach(b=>b.disabled=true);try{await fn();await render();}catch(e){report('Error: '+e.message);}finally{buttons.forEach(b=>b.disabled=false);}}
+try{
+  oss=createWorkspace({dbName:'oss-sdk-demo-v1'});
+  await render();report('Workspace ready. Results are stored in this browser.');
+  $('save').onclick=()=>act(async()=>{await oss.saveSession({appId:'reaction-time-cv',data:{simulated:true,metrics:{meanReactionMs:Math.round(350+Math.random()*250),hits:10+Math.floor(Math.random()*10)}}});report('Sample session saved.');});
+  $('backup').onclick=()=>act(async()=>{const blob=new Blob([await oss.exportBackup()],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='OpenSportSense-demo.oss.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);report('Backup prepared for download.');});
+  $('restore').onclick=()=>$('file').click();
+  $('file').onchange=()=>{const file=$('file').files[0];$('file').value='';if(file)act(async()=>{if(file.size>25*1024*1024)throw Error('Backup exceeds 25 MiB');const r=await oss.importBackup(await file.text());report('Imported '+r.imported+'; duplicates '+r.duplicates+'; conflicts kept locally '+r.conflicts.length+(r.conflicts.length?'\n'+JSON.stringify(r.conflicts):''));});};
+  $('persist').onclick=()=>act(async()=>report(await oss.requestPersistence()?'Persistent storage granted. Keep backups anyway.':'Persistent storage not granted; keep backups.'));
+}catch(e){report('Storage unavailable: '+e.message);buttons.forEach(b=>b.disabled=true);}
+</script></body></html>
