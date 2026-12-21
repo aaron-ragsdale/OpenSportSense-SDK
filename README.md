@@ -2,6 +2,12 @@
 
 Shared development toolkit for the OpenSportSense ecosystem. The first version (0.1.0) is a dependency-free JavaScript storage library, not a hub server or cloud service.
 
+## v0.2 · Computer vision
+
+[Vision guide](docs/vision.md) · [CV Playground source](playground/) · [Open locally](http://localhost:8000/playground/)
+
+The optional vision module provides camera controls, worker-based pose inference, hand tracking, basic calibration, general game settings and live benchmarks. Run the local server below to try it. Storage remains dependency-free. Vision loads MediaPipe and model files on demand.
+
 ## Goal
 
 Build an application once and let its users decide where their data lives: on their own browser, on a local OpenSportSense Hub, or with future opt-in cloud synchronization. Public browser tools do not require an account, a server, or a paid storage subscription.
@@ -70,7 +76,7 @@ Call saveSession once, after the app finalizes a session. Handle write errors be
 - v0.1 is for JSON data: maximum 2 MiB per record and 25 MiB per portable backup. Raw video/audio, large binary datasets and complete arbitrary existing app state are not supported yet. Large workspaces must use existing app-specific exports until streaming/media backup support is built.
 - Import merges only; conflicts are listed, not resolved automatically. Profile references are optional and not enforced. Deleting a profile does not delete its sessions; applications should provide clear deletion flows.
 - The SDK does not automatically migrate existing app storage. Each app needs an explicit migration and integration test.
-- No hub backend, cloud backend, authentication, Bluetooth drivers, ML runtime or automatic cross-device synchronization is implemented.
+- The storage module includes no hub backend, cloud backend, authentication, Bluetooth drivers or automatic cross-device synchronization.
 
 ## Roadmap
 
