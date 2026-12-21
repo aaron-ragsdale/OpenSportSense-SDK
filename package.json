@@ -1,11 +1,12 @@
 {
   "name": "opensportsense-sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.js",
-    "./vision": "./src/vision/index.js"
+    "./vision": "./src/vision/index.js",
+    "./vision/benchmark": "./src/vision/benchmark.js"
   },
   "scripts": {
     "test": "node --test tests/*.test.js"

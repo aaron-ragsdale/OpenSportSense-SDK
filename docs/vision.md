@@ -1,8 +1,22 @@
 # Vision and game controls
 
-Run `python3 -m http.server 8000` from the SDK root, then open [CV Playground](http://localhost:8000/playground/). Use localhost or HTTPS. Camera access requires permission. Video and pose processing stay on-device. MediaPipe Tasks Vision 0.10.21 and the selected pose model load from jsDelivr and Google. Storage imports do not load them.
+Run `python3 -m http.server 8000` from the SDK root, then open [CV Playground](http://localhost:8000/playground/). Use localhost or HTTPS. Camera access requires permission. Video and pose processing stay on-device. MediaPipe Tasks Vision 0.10.21, TensorFlow.js 4.22.0, pose-detection 2.1.3 and model assets load as needed from jsDelivr, Google and TF Hub / Kaggle. Storage imports do not load them.
 
-## Compare tracking
+## Compare one clip across models
+
+Open [Compare models](../playground/compare.html). Record a single player or choose a local video. Keep both wrists visible and still for three seconds. For the next five seconds, reach quickly, cross your arms and return to center. For unrelated footage select the appropriate still phase or None.
+
+The browser samples the first eight seconds at up to 10 FPS. It fits each frame into a 640 × 360 image without stretching, then reuses the same in-memory JPEG samples for each run. The comparison uses anatomical wrist points in unmirrored image coordinates with no extra game filter. The separate live preview is mirrored by default. Internal model tracking can still affect results. This is a repeatability test, not a measurement of live input-to-display delay.
+
+- Compare detected frames alongside RMS jitter. Jitter skips missing pairs and requires at least three consecutive-pair measurements. Long gaps can reduce apparent jitter.
+- Losses count transitions from detected to missing. Recovery is the longest completed loss measured in clip time. The first model call is excluded from median and P95 inference times. Timings exclude video decoding, startup and rendering.
+- Move the timeline and label one or both wrists directly on the image. Mean error uses matched manual labels only. A detection closer to the other wrist indicates a possible side mix-up. Crossed or occluded wrists need manual verification.
+- Export JSON includes local frame times, coordinates, manual labels and results. It contains no video frames. Clear the clip or leave the page to release the sampled frames. Treat exported coordinates as potentially sensitive.
+- Pose and MoveNet scores use a 0.55 visibility cutoff. Hands uses its own detector thresholds. Confidence scales differ. Compare results on the intended hardware.
+
+The SDK exports `benchmark(frames,{model,processor,signal,progress})` and `scoreTrace(trace,stillMs,labels)` from `opensportsense-sdk/vision/benchmark`. Frames are ordered objects with `at` in milliseconds and `blob` containing one encoded image. Use the same 640 × 360 samples for each run. Model IDs are `lite`, `full`, `heavy`, `hands`, `lightning` and `thunder`. MoveNet SinglePose requires one player. Its live adapter exposes shoulders and wrists, and the Hands adapter exposes wrists. Both map to the standard SDK hand output. The game can use its own finger controls independently.
+
+## Compare live tracking
 
 1. Start with Lite, Auto resolution, worker preferred, fingers and Raw. Face the camera with both shoulders and at least one selected hand visible per player.
 2. Enable the camera. The panel reports actual resolution, sampled camera FPS, accepted tracking FPS, render FPS, inference time, result age, skipped submissions, stale results and estimated image brightness (0–255). Result age measures submission to receipt, excluding camera and display lag.
@@ -34,4 +48,4 @@ function activeHands() {
 - Use one session per video. Camera callbacks run independently of the game's animation loop. At most one inference runs at a time. New frames are skipped while busy. The worker can retry on CPU or fall back to the main thread. Results older than 250 ms are discarded. Clear any cached contacts when stopping, pausing or resetting.
 - The first ready frame requires at least 800 ms and four steady samples. This is a startup gate. During play use current hands, including an empty list when tracking is lost. For each new result, use its timestamp once for motion metrics. Keep animation interpolation separate from contact tests.
 - Coordinates are normalized and mirrored by default. Render video with the same transform. Split-screen ownership follows screen half. The default centroid averages visible pinky, index and thumb landmarks with wrist fallback. Palm and wrist modes require a visible wrist. The adaptive filter uses a 640-wide reference space. Supply the display aspect ratio for speed limiting.
-- Controls include optional gameplay choices. The host owns the countdown, timers, scoring, pause and persistence. Read the values before starting. This release implements Pose Lite, Full and Heavy. Dedicated hand models, body scaling and per-player reach calibration are future extensions.
+- Controls include optional gameplay choices. The host owns the countdown, timers, scoring, pause and persistence. Read the values before starting. Body scaling and per-player reach calibration are future extensions.

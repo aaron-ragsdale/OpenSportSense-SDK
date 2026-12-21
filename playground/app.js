@@ -2,6 +2,17 @@ import {createVision,mountSettings,summarize} from '../src/vision/index.js';
 const $=s=>document.querySelector(s),canvas=$('canvas'),g=canvas.getContext('2d'),video=$('video');
 const panels=[mountSettings($('#settings'),{keys:['device','resolution','model','filter','point','hand','light','mirror']}),
   mountSettings($('#advanced'),{keys:['engine','processor','fps','limit','confidence','players','radius']})];
+const modelControl=$('[name=model]');
+function adjustModel(){
+ const single=['lightning','thunder'].includes(modelControl.value);
+ const wrist=single||modelControl.value==='hands';
+ const players=$('[name=players]');
+ if(single)players.value='1';
+ players.querySelector('[value="2"]').disabled=single;
+ $('[name=point]').closest('label').hidden=wrist;
+ $('[name=confidence]').closest('label').hidden=single;
+}
+modelControl.addEventListener('change',adjustModel);
 const reports=[];
 let session,opts,frame,trial,lastPaint=0,render=0,renderFPS=0;
 const metrics=['Camera','Capture FPS','Tracking FPS','Render FPS','Inference','Result age','Engine','Processor','Skipped','Stale','Luma / 255','Hands'];
@@ -22,6 +33,7 @@ $('#stop').onclick=()=>stop();
 window.addEventListener('pagehide',()=>stop());
 $('#start').onclick=async()=>{
   opts=Object.assign({},...panels.map(p=>p.read()));
+  if(['hands','lightning','thunder'].includes(opts.model))opts.point='wrist';
   lock(true);message('Opening camera and loading model…');
   const current=createVision(video,opts,receive,e=>stop(e.message));session=current;
   try{
@@ -56,7 +68,7 @@ function receive(f,s){
   const ready=f.ready&&f.hands.length>0;
   $('#test').disabled=!!trial||!ready;
   if(!trial){
-    message(f.stale?'Result over 250 ms old. Try Lite or lower the resolution.':ready?'Ready. Hold still to begin a benchmark.':'Keep your shoulders and selected hand in view. Hold still briefly.');
+    message(f.stale?'Result over 250 ms old. Try Lite or lower the resolution.':ready?'Ready. Hold still to begin a benchmark.':opts.model==='hands'?'Show your selected hand to the camera.':'Keep your shoulders and selected hand in view. Hold still briefly.');
     return;
   }
   const elapsed=f.at-trial.at,h=f.hands.find(p=>p.key===trial.key);

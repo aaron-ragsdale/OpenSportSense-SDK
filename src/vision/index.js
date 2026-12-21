@@ -1,6 +1,7 @@
-import {detector} from './model.js';
+import {detector,isMoveNet} from './model.js';
 import {createTracker} from './tracking.js';
 export {createTracker,summarize} from './tracking.js';
+export {modelNames,isMoveNet,detector} from './model.js';
 export {mountSettings} from './settings.js';
 
 export const defaults={model:'lite',processor:'GPU',engine:'auto',resolution:0,
@@ -11,9 +12,9 @@ export function constraints(opts){
   return {audio:false,video:{width:{ideal:Math.round(h*16/9)},height:{ideal:h},
     frameRate:{ideal:+opts.fps},...(opts.device?{deviceId:{exact:opts.device}}:{facingMode:'user'})}};
 }
-function workerEngine(){
+export function workerEngine(){
   const worker=new Worker(new URL('./worker.js',import.meta.url));
-  let pending,closed=false;
+  let pending,closed=false,first=true;
   function close(){
     closed=true;worker.terminate();pending?.reject(Error('Worker stopped'));
   }
@@ -31,13 +32,14 @@ function workerEngine(){
     async detect(input,at,boost){
       const bitmap=await createImageBitmap(input);
       if(closed){bitmap.close();throw Error('Worker stopped')}
-      return send({bitmap,at,boost},[bitmap]);
+      return send({bitmap,at,boost},[bitmap],first?15000:3000).finally(()=>{first=false});
     }};
 }
 
 // One session owns its stream, model and camera callbacks. Create a new session after stop.
-export function createVision(video,options={},onFrame=()=>{},onError=console.error){
-  const opts={...defaults,...options},tracker=createTracker();
+export function createVision(video,options={},onFrame=()=>{},onError=console.error,tracker=createTracker()){
+  const opts={...defaults,...options};
+  if(isMoveNet(opts.model)||opts.model==='hands')opts.point='wrist';
   let stream,model,closed=false,started=false,busy=false,callback,watchdog,lastVideo=-1;
   let submitted=-Infinity,sampled=-Infinity,enhanced=false,epoch=0;
   let since=0,captured=0,processed=0;
@@ -85,6 +87,7 @@ export function createVision(video,options={},onFrame=()=>{},onError=console.err
   }
   async function start(){
     if(closed||started)throw Error('Create a new camera session to restart.');
+    if(isMoveNet(opts.model)&&opts.players!==1)throw Error('Select one player for MoveNet.');
     started=true;
     try{
       stream=await navigator.mediaDevices.getUserMedia(constraints(opts));
@@ -95,7 +98,7 @@ export function createVision(video,options={},onFrame=()=>{},onError=console.err
       stats.width=video.videoWidth;stats.height=video.videoHeight;
       await initialize();
       if(closed)return;
-      since=performance.now();
+      tracker.reset();since=performance.now();
       watchdog=setInterval(()=>{
         if(!document.hidden&&performance.now()-Math.max(since,submitted)>6000&&!busy)fail(Error('No camera frames'));
       },1000);
@@ -105,12 +108,12 @@ export function createVision(video,options={},onFrame=()=>{},onError=console.err
   function schedule(){
     if(!closed)callback=native?video.requestVideoFrameCallback(tick):requestAnimationFrame(tick);
   }
-  function tick(){
+  function tick(timestamp){
     if(closed)return;
     schedule();
     if(video.readyState<2||video.currentTime===lastVideo)return;
     lastVideo=video.currentTime;captured++;stats.frames++;
-    const at=performance.now();
+    const at=Math.max(timestamp,submitted+.01);
     if(at-since>=1000){
       stats.cameraFPS=Math.round(captured*1000/(at-since));stats.fps=Math.round(processed*1000/(at-since));
       since=at;captured=processed=0;

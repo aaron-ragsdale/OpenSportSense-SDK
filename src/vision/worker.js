@@ -6,7 +6,7 @@ self.onmessage=async ({data:{options,bitmap,at,boost}})=>{
       const {detector}=await import('./model.js');
       model=await detector(options);
       self.postMessage({processor:model.processor});
-    }else self.postMessage(model.detect(bitmap,at,boost));
+    }else self.postMessage(await model.detect(bitmap,at,boost));
   }catch(e){self.postMessage({error:String(e)})}
   finally{bitmap?.close()}
 };

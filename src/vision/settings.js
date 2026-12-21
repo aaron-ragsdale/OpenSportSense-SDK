@@ -1,7 +1,7 @@
 // Parent supplies layout and visual styling. No document-wide IDs.
 const fields={
   device:['Camera',['','Default camera']],
-  model:['Pose model',['lite','Lite'],['full','Full'],['heavy','Heavy']],
+  model:['Tracking model',['lite','Lite'],['full','Full'],['heavy','Heavy'],['hands','Hands · wrist'],['lightning','MoveNet Lightning'],['thunder','MoveNet Thunder']],
   engine:['Inference',['auto','Prefer worker'],['main','Main thread']],
   processor:['Processor',['GPU','GPU → CPU'],['CPU','CPU']],
   resolution:['Resolution',[0,'Auto'],360,480,720,1080],

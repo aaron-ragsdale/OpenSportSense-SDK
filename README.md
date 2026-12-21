@@ -2,11 +2,17 @@
 
 Shared development toolkit for the OpenSportSense ecosystem. The first version (0.1.0) is a dependency-free JavaScript storage library, not a hub server or cloud service.
 
-## v0.2 · Computer vision
+## v0.3 · Compare models
+
+[Open the comparison locally](http://localhost:8000/playground/compare.html) · [Benchmark guide](docs/vision.md)
+
+Choose a local clip or record eight seconds in the browser. Compare MediaPipe Pose Lite, Full and Heavy, MediaPipe Hands, MoveNet Lightning and Thunder using the same sampled frames. Review detections and export per-frame results. The two MoveNet models support one player.
+
+## Computer vision
 
 [Vision guide](docs/vision.md) · [CV Playground source](playground/) · [Open locally](http://localhost:8000/playground/)
 
-The optional vision module provides camera controls, worker-based pose inference, hand tracking, basic calibration, general game settings and live benchmarks. Run the local server below to try it. Storage remains dependency-free. Vision loads MediaPipe and model files on demand.
+The optional vision module provides camera controls, worker-based pose inference, hand tracking, basic calibration, general game settings and live benchmarks. Run the local server below to try it. Storage remains dependency-free. Vision loads MediaPipe or TensorFlow.js and the selected model on demand.
 
 ## Goal
 

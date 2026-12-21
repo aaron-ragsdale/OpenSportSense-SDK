@@ -40,8 +40,13 @@ export function createTracker(){
       }
       if(center&&steady.length)anchors.push({center,steady});
     }
+    if(options.model==='hands'){
+      const ids=new Set([...candidates.values()].map(p=>p.player));
+      consecutive=ids.size===players?consecutive+1:0;
+      if(consecutive>=2)ready=true;
+    }
     anchors.sort((a,b)=>a.center.x-b.center.x);
-    if(!ready){
+    if(!ready&&options.model!=='hands'){
       const stable=anchors.length===players && anchors.every(({center,steady},i)=>{
         const prior=previous[i];
         return prior && distance(prior.center,center)<.065 &&

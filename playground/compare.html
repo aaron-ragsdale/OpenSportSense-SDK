@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compare models · OpenSportSense</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f4;color:#10282a;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1290px,94%);margin:30px auto}header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:22px}a{color:#17635b}small{font-weight:750;letter-spacing:.12em;color:#177063}
+h1{font-size:clamp(30px,4vw,46px);margin:0;letter-spacing:-.045em}h2{font-size:17px;margin:0 0 12px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,30%);gap:20px;align-items:start}
+article,aside{border:1px solid #d6e2df;border-radius:18px;padding:20px;background:white}
+.stage{background:#10282a;border-radius:12px;overflow:hidden;position:relative}
+canvas{display:block;width:100%}video{position:absolute;width:1px;opacity:0}
+#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:20px;color:#c6d9d7}
+#empty strong{font-size:clamp(18px,3vw,30px);color:#caff72;letter-spacing:-.03em}
+[hidden]{display:none!important}button,select{background:white;border:1px solid #bed0cb;padding:10px 12px;border-radius:9px;color:inherit;font:inherit}
+button{cursor:pointer;font-weight:650}button:disabled{opacity:.5;cursor:default}button.primary{background:#155e55;color:white;border-color:#155e55}
+.grid,#metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+label{font-size:13px;font-weight:600}select{display:block;width:100%;margin-top:4px;font-weight:400}
+#metrics{grid-template-columns:repeat(auto-fit,minmax(113px,1fr));margin:16px 0}
+#metrics div{background:#f1f6f4;padding:10px;border-radius:9px;font-size:12px;color:#45615b}
+#metrics b{display:block;font-size:17px;font-variant-numeric:tabular-nums;color:#10282a}
+#status{font-weight:600;color:#135b51}summary{cursor:pointer;font-weight:650;margin:16px 0}
+p{color:#445d5c}.legend{font-size:13px;margin:10px 0}.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#ff9d63;margin-right:5px}.ring{background:#caff72;border:1px solid #42744c}
+#results{border-top:1px solid #d6e2df;margin-top:18px}#results p{margin-bottom:0}#results strong{color:#10282a}
+@media(max-width:840px){.layout{grid-template-columns:1fr}article,aside{padding:14px}main{margin:16px auto}}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+#options label{display:flex;align-items:center;gap:8px;border:1px solid #d6e2df;padding:9px;border-radius:9px;cursor:pointer}
+#options input{accent-color:#126959;width:17px;height:17px}
+#options{grid-template-columns:1fr;gap:6px}progress,input[type=range]{accent-color:#17635b;width:100%}
+#timeline{margin-top:12px}#current{font-variant-numeric:tabular-nums}#gauge{padding-top:10px}
+#record{background:#caff72;border-color:#a2d649}#results{margin-top:20px;overflow:auto}
+table{font-size:14px;width:100%;border-collapse:collapse;white-space:nowrap}
+td,th{text-align:right;padding:10px;border-bottom:1px solid #d6e2df;font-variant-numeric:tabular-nums}
+td:first-child,th:first-child{text-align:left}th{background:#eef4f2}#errors{color:#9b391f}
+#run{width:100%;margin:16px 0 4px}#legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:12px}
+#legend span{border-left:5px solid;padding-left:5px}
+#tag{width:auto}#empty{pointer-events:none}#labelTools{margin-top:12px}
+</style></head><body><main>
+<header><div><small>OPENSPORTSENSE / CV PLAYGROUND</small><h1>Compare models</h1></div><a href="./">Live tracking</a></header>
+<div class="layout"><article>
+<div class="stage"><video playsinline muted></video><canvas width="640" height="360"></canvas>
+<div id="empty"><strong>One clip, same frames</strong>Record a reach test or choose a local video.</div></div>
+<input type="range" id="timeline" value="0" min="0" max="0" aria-label="Review sampled frames" disabled>
+<div class="row"><button id="record" disabled>Record 8 seconds</button><button id="upload" disabled>Choose video</button><input hidden type="file" accept="video/*" id="file">
+<button id="cancel" hidden>Cancel</button><button id="clear" disabled>Clear clip</button><output id="current"></output></div>
+<div id="legend"></div>
+<p id="status" role="status">Keep both wrists and shoulders in frame. Hold still for 3 seconds, then reach, cross your hands and return.</p>
+<progress id="progress" hidden></progress>
+<div id="errors" role="alert"></div>
+<details id="labelTools"><summary>Optional accuracy check</summary>
+<p>Scrub to a frame. Choose the player's anatomical wrist and click its true position in the image. Mark both wrists to check for potential side mix-ups. White crosses show your labels.</p>
+<div class="row"><select id="tag" aria-label="Wrist to label"><option value="left">Left wrist</option><option value="right">Right wrist</option></select><button id="undo">Clear frame labels</button></div></details>
+</article><aside>
+<h2>Models to run</h2><fieldset id="config"><div id="options" class="grid"></div>
+<div class="grid" id="gauge">
+<label>Processor<select id="processor"><option>CPU</option><option>GPU</option></select></label>
+<label>Still phase<select id="still"><option value="3000">First 3 s</option><option value="1000">First 1 s</option><option value="0">None</option></select></label></div>
+</fieldset><button id="run" class="primary" disabled>Run comparison</button>
+<p>One player. The first 8 seconds are sampled once at 10 FPS. Each model receives those same frames, in order, without extra cursor smoothing.</p>
+<p>Frames stay in this tab. Model files load over the internet. Clear the clip to release the frames.</p>
+</aside></div>
+<article id="results"><div class="row"><h2>Wrist tracking results</h2><button id="save" disabled>Export JSON</button></div>
+<table><thead><tr><th>Model</th><th>Wrist</th><th>Detected</th><th>Jitter</th><th>Losses</th><th>Recovery¹</th><th>Inference²</th><th>P95</th><th>Label error</th><th>Possible swaps³</th></tr></thead><tbody></tbody></table>
+<p>Jitter is the RMS step between consecutive detections during the still phase in 640 × 360 pixels. Missing frames can make jitter look artificially low. A dash means insufficient data.</p>
+<p>¹ Longest completed gap. An asterisk means tracking was still lost at the end. &nbsp; ² Median inference time excluding the first sample and video decoding. It measures model processing, not end-to-end lag. &nbsp; ³ Frames where a detection was closer to the opposite labeled wrist. These require manual review.</p>
+<p>All models use wrist points. The score cutoff is 0.55 for pose models. Hands uses its own detector thresholds. Confidence scores differ across model families. Exports include per-frame coordinates, timings and any labels you add.</p>
+</article></main><script type="module" src="./compare.js"></script></body></html>
