@@ -1,3 +1,5 @@
+import {createFramePolicy} from './frame-policy.js';
+export {cameraMap} from './frame-policy.js';
 import {detector,isMoveNet} from './model.js';
 import {createTracker} from './tracking.js';
 export {createTracker,summarize} from './tracking.js';
@@ -40,7 +42,7 @@ export function workerEngine(){
 export function createVision(video,options={},onFrame=()=>{},onError=console.error,tracker=createTracker()){
   const opts={...defaults,...options};
   if(isMoveNet(opts.model)||opts.model==='hands')opts.point='wrist';
-  let stream,model,closed=false,started=false,busy=false,callback,watchdog,lastVideo=-1;
+  let stream,model,closed=false,started=false,busy=false,callback,watchdog;
   let submitted=-Infinity,sampled=-Infinity,enhanced=false,epoch=0;
   let since=0,captured=0,processed=0;
   const stats={engine:'starting',processor:'',cameraFPS:0,fps:0,frames:0,skipped:0,stale:0,
@@ -49,6 +51,7 @@ export function createVision(video,options={},onFrame=()=>{},onError=console.err
   meter.width=64;meter.height=36;
   const ctx=meter.getContext('2d',{willReadFrequently:true});
   const native=typeof video.requestVideoFrameCallback==='function';
+  const policy=createFramePolicy(native,opts.adaptiveRate);
   function stop(){
     if(closed)return;
     closed=true;clearInterval(watchdog);
@@ -108,17 +111,17 @@ export function createVision(video,options={},onFrame=()=>{},onError=console.err
   function schedule(){
     if(!closed)callback=native?video.requestVideoFrameCallback(tick):requestAnimationFrame(tick);
   }
-  function tick(timestamp){
+  function tick(timestamp,meta){
     if(closed)return;
     schedule();
-    if(video.readyState<2||video.currentTime===lastVideo)return;
-    lastVideo=video.currentTime;captured++;stats.frames++;
+    if(video.readyState<2||!policy.fresh(video,meta))return;
+    captured++;stats.frames++;
     const at=Math.max(timestamp,submitted+.01);
     if(at-since>=1000){
       stats.cameraFPS=Math.round(captured*1000/(at-since));stats.fps=Math.round(processed*1000/(at-since));
       since=at;captured=processed=0;
     }
-    if(busy||(opts.limit&&at-submitted<1000/opts.limit-3)){stats.skipped++;return}
+    if(busy||!policy.due(at,opts.limit)){stats.skipped++;return}
     busy=true;submitted=at;
     processFrame(at,epoch).catch(fail).finally(()=>{busy=false});
   }
@@ -140,6 +143,7 @@ export function createVision(video,options={},onFrame=()=>{},onError=console.err
     }
     if(closed||generation!==epoch)return;
     stats.age=Math.round(performance.now()-at);stats.inference=Math.round(result.inference);
+    stats.rateLimit=policy.observe(stats.age,opts.limit);
     if(stats.age>250){
       stats.stale++;tracker.reset();onFrame({at,ready:false,hands:[],consecutive:0,stale:true},stats);
       if(!closed&&++staleRun===3)await recover(Error('Tracking is too slow. Try Lite at 360p.'));
@@ -148,5 +152,5 @@ export function createVision(video,options={},onFrame=()=>{},onError=console.err
     staleRun=0;processed++;
     onFrame(tracker.update(result.landmarks,at,opts),stats);
   }
-  return {start,stop,stats,reset(){epoch++;tracker.reset()}};
+  return {start,stop,stats,setLimit(fps){if(Number.isFinite(fps)&&fps>0)opts.limit=fps},reset(){epoch++;tracker.reset()}};
 }
