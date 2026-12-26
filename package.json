@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./motion": "./src/motion.mjs",
     ".": "./src/index.js",
     "./vision": "./src/vision/index.js",
     "./vision/benchmark": "./src/vision/benchmark.js"
