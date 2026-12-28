@@ -100,3 +100,20 @@ Call saveSession once, after the app finalizes a session. Handle write errors be
 6. Add optional cloud storage only with explicit opt-in, access controls, deletion and clear usage costs.
 
 See [data contract](docs/data-contract.md) for the record, backup and storage adapter API. The repository is public; a redistribution license has not been selected yet.
+
+## Optional DataVis charts
+
+DataVis is disabled by default. Existing apps need no changes. Import only in an application that offers charts. The local SVG renderer loads on explicit enablement. The SDK never loads the custom code editor, external packages or sample datasets.
+
+```js
+import { createDataVis } from 'opensportsense-sdk/datavis';
+const vis = await createDataVis({ enabled: settings.dataVis === true });
+if (vis) {
+  const chart = vis.mount(document.querySelector('#chart'), rows, {
+    kind: 'basketHeat', x: 'shot_x', y: 'shot_y', units: 'normalized', bins: 14
+  });
+  // chart.update(nextRows) or chart.destroy()
+}
+```
+
+Use a dedicated empty container. vis.catalog lists the available presets. vis.renderSVG(rows, options) also returns a standalone SVG string. The renderer is vendored from [DataVis](https://github.com/aaron-ragsdale/DataVis/blob/main/charts.mjs) so apps have no runtime dependency on a hosted studio. See its README for field conventions, units and limitations.

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./datavis": "./src/datavis.mjs",
     "./interaction": "./src/interaction.mjs",
     "./placement": "./src/placement.mjs",
     "./motion": "./src/motion.mjs",
