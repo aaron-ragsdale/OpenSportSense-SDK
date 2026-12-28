@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./interaction": "./src/interaction.mjs",
+    "./placement": "./src/placement.mjs",
     "./motion": "./src/motion.mjs",
     ".": "./src/index.js",
     "./vision": "./src/vision/index.js",

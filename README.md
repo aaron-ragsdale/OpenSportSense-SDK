@@ -4,6 +4,8 @@ Shared development toolkit for the OpenSportSense ecosystem. The first version (
 
 ## Interaction profiles
 
+[Precision placement](src/placement.mjs) provides a fixed fingertip center and small-motion control for PhysicsLab. Import from `opensportsense-sdk/placement`.
+
 [Target contact and tracker selection](INTERACTION.md) documents the REACH! pilot for low-performance devices. Import from `opensportsense-sdk/interaction` or use the dependency-free [browser module](src/interaction.mjs).
 
 ## v0.3 · Compare models
