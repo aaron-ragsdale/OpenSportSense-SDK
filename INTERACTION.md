@@ -12,6 +12,10 @@ Compare adaptive and fixed rounds separately. Log eligible contact radii, observ
 
 ## PhysicsLab placement
 
-Use `opensportsense-sdk/placement` for a fixed three-tip center and one placementPoint instance per hand. Coordinates are 1000 × 650 scene pixels. At rest, suppress excursions up to 5 px while allowing a sustained 3–5 px correction after 100 ms. A movement of 12 px or more passes through immediately. PhysicsLab still caps virtual hand speed and uses the normal physics joint.
+Use `createPlacementFilter(mode)` from `opensportsense-sdk/placement` once per hand. Feed the fixed three-tip center in 1000 × 650 scene pixels, a monotonic millisecond timestamp and optional responsiveness to the returned function. Reinitialize on reacquisition. Keep these filters out of REACH! hit timing.
+
+- `adaptive` (default) applies One Euro smoothing. The responsiveness input ranges from 0.1 to 0.85 and defaults to 0.35.
+- `kalman` estimates position and velocity per axis. It may overshoot an abrupt stop. Only observed samples update velocity.
+- `direct` retains the original placementPoint shake guard with a 5 px rest threshold, sustained fine corrections and immediate pass-through at 12 px.
 
 Two agreeing fingertips can continue an existing drag for 180 ms from a complete reference. Incomplete observations cannot start a grab, push or throw. Missing data pauses dwell for up to 250 ms, then releases the joint without throwing. These are exploratory values.

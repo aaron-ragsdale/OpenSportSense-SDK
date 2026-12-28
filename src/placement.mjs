@@ -47,3 +47,47 @@ export function partialCenter(reference,landmarks,ids,valid,elapsed,width,height
   const x=c.x+(a.x+b.x)/2,y=c.y+(a.y+b.y)/2;
   return x>=0&&x<=1&&y>=0&&y<=1?{x,y}:null;
 }
+
+// Select a single position estimator per hand. REACH! contact uses none of these.
+export const precisionFilter='adaptive';
+export function createPlacementFilter(mode=precisionFilter){
+  if(mode==='direct')return placementPoint();
+  if(!['adaptive','kalman'].includes(mode))throw new RangeError('Unknown placement filter');
+  let state;
+  const axis=p=>({p,v:0,xx:25,xv:0,vv:40000});
+  // Constant velocity covariance with independent acceleration per sample.
+  function correct(a,z,dt){
+    const q=1500**2,dt2=dt*dt;
+    const xx=a.xx+2*dt*a.xv+dt2*a.vv+q*dt2*dt2/4;
+    const xv=a.xv+dt*a.vv+q*dt2*dt/2,vv=a.vv+q*dt2;
+    const predicted=a.p+dt*a.v,innovation=z-predicted;
+    const kp=xx/(xx+25),kv=xv/(xx+25);
+    a.p=predicted+kp*innovation;
+    a.v+=kv*innovation;
+    a.xx=(1-kp)*xx;a.xv=(1-kp)*xv;a.vv=vv-kv*xv;
+    return a.p;
+  }
+  return (x,y,t,responsiveness=.35)=>{
+    if(!state||t<=state.t||t-state.t>placementProfile.holdMs){
+      state={x:axis(x),y:axis(y),t,lastX:x,lastY:y,vx:0,vy:0};
+      return {x,y};
+    }
+    const dt=Math.max(.001,(t-state.t)/1000);
+    state.t=t;
+    if(mode==='kalman'){
+      const fx=correct(state.x,x,dt),fy=correct(state.y,y,dt);
+      return {x:fx,y:fy};
+    }
+    // One Euro: estimate speed in scene pixels per second, not pixels per frame.
+    const gain=hz=>1/(1+1/(2*Math.PI*hz*dt));
+    const d=gain(1.5);
+    state.vx+=d*((x-state.lastX)/dt-state.vx);
+    state.vy+=d*((y-state.lastY)/dt-state.vy);
+    state.lastX=x;state.lastY=y;
+    const r=Math.min(.85,Math.max(.1,responsiveness));
+    const alpha=gain(.65+2*r+.045*r*Math.hypot(state.vx,state.vy));
+    state.x.p+=alpha*(x-state.x.p);
+    state.y.p+=alpha*(y-state.y.p);
+    return {x:state.x.p,y:state.y.p};
+  };
+}

@@ -26,3 +26,23 @@ test('partial tracking requires two agreeing tips and a recent complete referenc
  next[2].x=.6;assert.equal(read(50),null);
  next[2]=null;assert.equal(read(40),null);
 });
+
+import {createPlacementFilter,precisionFilter} from '../src/placement.mjs';
+test('adaptive hands are the placement default and the slider changes their response',()=>{
+ assert.equal(precisionFilter,'adaptive');
+ const step=r=>{const f=createPlacementFilter();f(0,0,0);return f(40,0,33,r).x};
+ assert.ok(step(.1)<step(.85));
+});
+for(const mode of ['adaptive','kalman'])test(mode+' attenuates noise, settles on a fine correction and resets after loss',()=>{
+ for(const fps of [15,30,60]){
+   const f=createPlacementFilter(mode);
+   let p;
+   for(let i=0;i<fps*2;i++){
+     p=f(100+(i%2?4:-4),50,i*1000/fps);
+     if(i>=fps)assert.ok(Math.abs(p.x-100)<3);
+   }
+   for(let i=0;i<fps*2;i++)p=f(103,50,2000+i*1000/fps);
+   assert.ok(Math.abs(p.x-103)<.05);
+   assert.deepEqual(f(210,120,4500),{x:210,y:120});
+ }
+});
