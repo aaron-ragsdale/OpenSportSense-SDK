@@ -2,6 +2,10 @@
 
 Shared development toolkit for the OpenSportSense ecosystem. The first version (0.1.0) is a dependency-free JavaScript storage library, not a hub server or cloud service.
 
+## Interaction profiles
+
+[Target contact and tracker selection](INTERACTION.md) documents the REACH! pilot for low-performance devices. Import from `opensportsense-sdk/interaction` or use the dependency-free [browser module](src/interaction.mjs).
+
 ## v0.3 · Compare models
 
 [Open the comparison locally](http://localhost:8000/playground/compare.html) · [Benchmark guide](docs/vision.md)

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./interaction": "./src/interaction.mjs",
     "./motion": "./src/motion.mjs",
     ".": "./src/index.js",
     "./vision": "./src/vision/index.js",
