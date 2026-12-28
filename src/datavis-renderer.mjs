@@ -4,6 +4,7 @@ export const catalog={
   'Numbers':{number:'Single number',cards:'Metric cards',profile:'Data profile'},
   'Multiple variables':{multiLine:'Multi-line',groupBar:'Grouped bars',groupHorizontal:'Horizontal groups',stackBar:'Stacked bars',stackArea:'Stacked area',stream:'Streamgraph',combo:'Bar + line',radar:'Radar',venn:'Venn diagram',correlation:'Correlation matrix'},
   'More charts':{pie:'Pie chart',horizontal:'Horizontal bars',diverging:'Diverging bars',trend:'Scatter + trend',pictogram:'Pictogram',bullet:'Bullet graph',gantt:'Gantt chart',waterfall:'Waterfall',pyramid:'Pyramid',candle:'Candlestick'},
+  'ReactionTimeCV':{reach:'Reaction heat map'},
   'Basketball':{basketball:'Shot chart',basketHeat:'Court heat map',zones:'Shot accuracy'},
   'Football':{football:'Play locations',fieldHeat:'Field heat map',yards:'Yards per play'},
   'Tennis':{tennis:'Ball placement',tennisHeat:'Court heat map',serve:'Serve placement'},
@@ -90,6 +91,35 @@ function paired(rows,a,b){
   return {n,mx,my,slope:xx?xy/xx:null,r:xx&&yy?Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))):null};
 }
 
+// ReactionTimeCV stores the target center in game pixels, independent of camera resolution.
+export function reachSummary(rows,across=3){
+  const cols=[3,4,6].includes(+across)?+across:3,down=cols===6?4:3;
+  const cells=Array.from({length:cols*down},()=>({times:[],hits:0,misses:0}));
+  const all={times:[],hits:0,misses:0};
+  for(const row of rows){
+    if(!['hit_green','miss_green'].includes(row.outcome))continue;
+    if(!finite(row.target_x)||!finite(row.target_y))continue;
+    const x=+row.target_x,y=+row.target_y;
+    if(x<0||x>960||y<0||y>540)continue;
+    const i=Math.min(cols-1,Math.floor(x*cols/960)),j=Math.min(down-1,Math.floor(y*down/540));
+    for(const c of [all,cells[j*cols+i]]){
+      if(row.outcome==='miss_green')c.misses++;
+      else{
+        c.hits++;
+        if(finite(row.reaction_ms)&&+row.reaction_ms>0)c.times.push(+row.reaction_ms);
+      }
+    }
+  }
+  for(const c of [all,...cells]){
+    c.attempts=c.hits+c.misses;
+    c.rate=c.attempts?100*c.hits/c.attempts:null;
+    const p=stats(c.times);
+    c.median=p.median;c.mean=p.mean;
+  }
+  return {cells,cols,down,all};
+}
+export const reachMeasures={median:'Median reaction time',mean:'Mean reaction time',rate:'Green hit rate',attempts:'Green targets',misses:'Missed green targets'};
+
 export function renderSVG(rows,options={}){
   if(!Array.isArray(rows)||!rows.length)throw Error('No rows match. Change the filter or dataset.');
   const o={kind:'bar',bins:14,...infer(rows),...options},k=o.kind;
@@ -138,7 +168,36 @@ export function renderSVG(rows,options={}){
       s+=tip(name,rect(x,455,13,13,col(i))+text(x+19,467,short(name,Math.floor((spacing-20)/8)),13,'start'));
     });
   }
-  if(k==='number'||k==='cards'||k==='profile'){
+  if(k==='reach'){
+    const {cells,cols,down,all}=reachSummary(rows,o.grid);
+    requireData(all.attempts);
+    const mode=Object.hasOwn(reachMeasures,o.reachMetric)?o.reachMetric:'median';
+    const speed=mode==='median'||mode==='mean',rate=mode==='rate';
+    const show=n=>n==null?'—':Math.round(n)+(speed?' ms':rate?'%':'');
+    const peak=Math.max(...cells.map(c=>c[mode]||0),1);
+    const colors=speed?['#087d83','#6ad5c6','#ffe5a0','#ffac7b','#bd4063']:rate?['#bd4063','#ffac7b','#ffe5a0','#6ad5c6','#087d83']:['#ede9ff','#cdc0ff','#9f84f1','#7250cc','#432488'];
+    const labels=speed?['<500','500–649','650–799','800–949','950+ ms']:rate?['<20%','20–39%','40–59%','60–79%','80–100%']:['0','','','','Max '+(peak===1&&!all[mode]?0:peak)];
+    const w=672/cols,h=378/down;
+    s+=text(84,25,all.hits+' hits   ·   '+all.misses+' misses   ·   '+all.times.length+' timed hits',15,'start','#483887');
+    s+=text(756,25,'Overall   '+show(all[mode]),16,'end','#30215e');
+    s+=rect(80,37,680,386,'#e5e3f2',14);
+    cells.forEach((c,i)=>{
+      const a=i%cols,b=Math.floor(i/cols),x=84+a*w,y=41+b*h;
+      const v=c[mode],empty=!c.attempts||v==null;
+      const level=speed?[500,650,800,950].filter(n=>v>=n).length:rate?Math.min(4,Math.floor(v/20)):Math.round(v/peak*4);
+      const color=empty?'#f6f6fc':colors[level],fg=empty?'#645e7d':(speed||rate?level===0||level===4:level>=3)?'white':'#282046';
+      const label=!c.attempts?'—':v==null?'No time':show(v);
+      const detail=!c.attempts?'No targets':speed?c.times.length+' timed · '+c.misses+' missed':c.hits+' / '+c.attempts+' hits';
+      const zone=(down===3?['Top','Middle','Bottom'][b]:'Row '+(b+1))+' '+(cols===3?['left','center','right'][a]:'column '+(a+1));
+      s+=tip(zone+' · '+label+' · '+c.hits+' hits · '+c.misses+' missed · '+c.times.length+' timed',
+        rect(x+2,y+2,w-4,h-4,color,10)+
+        '<g font-weight="700">'+text(x+w/2,y+h/2-1,label,cols===6?17:25,'middle',fg)+'</g>'+
+        text(x+w/2,y+h/2+21,detail,cols===6?10:14,'middle',fg));
+    });
+    colors.forEach((color,i)=>{s+=rect(107+i*128,436,119,9,color,4)+text(166+i*128,464,labels[i],13)});
+    notes.push('Screen view · top left = (0, 0) · '+(speed?'green hits only':rate?'hits ÷ green targets':'counts per zone'));
+  }else if(k==='number'||k==='cards'||k==='profile'){
+
     if(k==='profile'){
       const profiles=cols.map(c=>stats(rows.map(r=>r[c])));
       const totals=[rows.length,cols.length,profiles.filter(p=>p.numeric).length,profiles.reduce((a,p)=>a+p.missing,0)];
@@ -483,7 +542,7 @@ export function renderSVG(rows,options={}){
     if(o.ylabel)s+=text(82,26,o.ylabel,14,'start');
   }
   if(o.originalCount!=null)notes.push('Averages from '+o.originalCount+' rows');
-  const title=String(o.title||kinds[k]).slice(0,62);
+  const title=String(o.title||(k==='reach'&&Object.hasOwn(reachMeasures,o.reachMetric)?reachMeasures[o.reachMetric]:kinds[k])).slice(0,62);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 ${o.note||o.filterNote?600:552}" role="group" aria-label="${E(title)}" font-family="system-ui,sans-serif" text-anchor="middle"><style>[data-tip]{cursor:pointer}[data-tip]:hover,[data-tip]:focus{filter:brightness(.78);outline:none}</style><rect width="840" height="600" fill="white"/>${text(24,32,title,title.length>48?17:21,'start','#133836')}<g transform="translate(0 35)">${s}</g>${text(420,538,[used.toLocaleString('en-US')+' rows',...notes].join(' · '),13)}
   ${text(420,561,short(o.note||'',88),15,'middle','#33255e')}
   ${text(420,584,short(o.filterNote||'',105),13)}</svg>`;
