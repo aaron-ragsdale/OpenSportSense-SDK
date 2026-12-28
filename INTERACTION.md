@@ -14,4 +14,4 @@ Compare adaptive and fixed rounds separately. Log eligible contact radii, observ
 
 Use `opensportsense-sdk/placement` for a fixed three-tip center and one placementPoint instance per hand. Coordinates are 1000 × 650 scene pixels. At rest, suppress excursions up to 5 px while allowing a sustained 3–5 px correction after 100 ms. A movement of 12 px or more passes through immediately. PhysicsLab still caps virtual hand speed and uses the normal physics joint.
 
-An incomplete observation cannot start a grab, push a body or trigger release by dwell. Keep an existing joint stationary for up to 120 ms from the last complete sample. Release without throwing on longer loss. Intentional throws remain manual. These pilot values need real device testing for both precision and response time.
+Two agreeing fingertips can continue an existing drag for 180 ms from a complete reference. Incomplete observations cannot start a grab, push or throw. Missing data pauses dwell for up to 250 ms, then releases the joint without throwing. These are exploratory values.

@@ -1,5 +1,5 @@
 // Precision placement uses a fixed contact point, never a larger hit radius.
-export const placementProfile=Object.freeze({holdMs:120,restPx:5,movePx:12});
+export const placementProfile=Object.freeze({holdMs:250,restPx:5,movePx:12});
 
 export function fingerCenter(landmarks,ids,valid){
   const tips=ids.map(id=>landmarks?.[id]);
@@ -28,4 +28,22 @@ export function placementPoint(profile=placementProfile){
     const margin=profile.restPx*(profile.movePx-d)/(profile.movePx-profile.restPx);
     return anchor={x:x+(anchor.x-x)*margin/d,y:y+(anchor.y-y)*margin/d};
   };
+}
+
+// Estimate translation only from matching observed tips. Never average a
+// changing set of fingers, use the wrist, or feed estimates back as evidence.
+export function partialCenter(reference,landmarks,ids,valid,elapsed,width,height){
+  if(!reference||elapsed<0||elapsed>180)return null;
+  const shifts=[];
+  for(let i=0;i<ids.length;i++){
+    const p=landmarks?.[ids[i]],base=reference[i];
+    if(valid(p)&&base)shifts.push({x:p.x-base.x,y:p.y-base.y});
+  }
+  if(shifts.length!==2)return null;
+  const [a,b]=shifts;
+  if(Math.hypot((a.x-b.x)*width,(a.y-b.y)*height)>18)return null;
+  const c=fingerCenter(reference,[0,1,2],Boolean);
+  if(!c)return null;
+  const x=c.x+(a.x+b.x)/2,y=c.y+(a.y+b.y)/2;
+  return x>=0&&x<=1&&y>=0&&y<=1?{x,y}:null;
 }

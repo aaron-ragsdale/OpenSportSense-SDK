@@ -15,3 +15,14 @@ test('a deliberate small adjustment is retained',()=>{
  const step=placementPoint();step(10,20,0);step(14,20,33);
  assert.deepEqual(step(14,20,135),{x:14,y:20});
 });
+
+import {partialCenter} from '../src/placement.mjs';
+test('partial tracking requires two agreeing tips and a recent complete reference',()=>{
+ const base=[{x:.2,y:.2},{x:.3,y:.3},{x:.4,y:.4}];
+ const next=[{x:.25,y:.25},null,{x:.45,y:.45}];
+ const read=t=>partialCenter(base,next,[0,1,2],Boolean,t,1000,650);
+ assert.ok(Math.abs(read(80).x-.35)<1e-8);
+ assert.equal(read(181),null);
+ next[2].x=.6;assert.equal(read(50),null);
+ next[2]=null;assert.equal(read(40),null);
+});
