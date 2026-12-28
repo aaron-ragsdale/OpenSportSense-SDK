@@ -117,3 +117,5 @@ if (vis) {
 ```
 
 Use a dedicated empty container. vis.catalog lists the available presets. vis.renderSVG(rows, options) also returns a standalone SVG string. The renderer is vendored from [DataVis](https://github.com/aaron-ragsdale/DataVis/blob/main/charts.mjs) so apps have no runtime dependency on a hosted studio. See its README for field conventions, units and limitations.
+
+For a number tile set `{kind:'number',value:'score',metric:'mean'}`. Use `cards` or `profile` for broader summaries. For a multivariate chart try `{kind:'multiLine',category:'week',fields:['score','defense','passing'],reduce:'mean'}`. The optional module also exposes stats(values), numericColumns(rows) and metrics.

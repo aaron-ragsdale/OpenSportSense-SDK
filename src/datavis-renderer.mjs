@@ -1,6 +1,9 @@
 // Pure SVG renderer shared by DataVis and OpenSportSense SDK.
 export const catalog={
   'Data charts':{bar:'Bar chart',line:'Line chart',area:'Area chart',scatter:'Scatter plot',bubble:'Bubble plot',histogram:'Histogram',box:'Box plot',donut:'Donut chart',treemap:'Treemap',cloud:'Word cloud',heat:'Heat map'},
+  'Numbers':{number:'Single number',cards:'Metric cards',profile:'Data profile'},
+  'Multiple variables':{multiLine:'Multi-line',groupBar:'Grouped bars',groupHorizontal:'Horizontal groups',stackBar:'Stacked bars',stackArea:'Stacked area',stream:'Streamgraph',combo:'Bar + line',radar:'Radar',venn:'Venn diagram',correlation:'Correlation matrix'},
+  'More charts':{pie:'Pie chart',horizontal:'Horizontal bars',diverging:'Diverging bars',trend:'Scatter + trend',pictogram:'Pictogram',bullet:'Bullet graph',gantt:'Gantt chart',waterfall:'Waterfall',pyramid:'Pyramid',candle:'Candlestick'},
   'Basketball':{basketball:'Shot chart',basketHeat:'Court heat map',zones:'Shot accuracy'},
   'Football':{football:'Play locations',fieldHeat:'Field heat map',yards:'Yards per play'},
   'Tennis':{tennis:'Ball placement',tennisHeat:'Court heat map',serve:'Serve placement'},
@@ -30,7 +33,7 @@ const groups=(rows,key)=>{
 export function sportOf(kind){
   return Object.keys(catalog).find(k=>Object.hasOwn(catalog[k],kind))||'Data charts';
 }
-export const spatial=k=>['scatter','bubble','heat','basketball','basketHeat','zones','football','fieldHeat','tennis','tennisHeat','serve','soccer','pitchHeat'].includes(k);
+export const spatial=k=>['scatter','trend','bubble','heat','basketball','basketHeat','zones','football','fieldHeat','tennis','tennisHeat','serve','soccer','pitchHeat'].includes(k);
 export function infer(rows){
   const cols=Object.keys(rows[0]||{});
   const find=re=>cols.find(c=>re.test(c.replace(/[ _-]/g,'')));
@@ -65,11 +68,33 @@ function surface(sport,w,h){
   }
   return '<rect width="'+w+'" height="'+h+'" fill="'+fill+'"/><g stroke="'+stroke+'" stroke-width="2" opacity=".84" fill="none">'+box(0,0,1,1)+marks+'</g>';
 }
+export const numericColumns=rows=>Object.keys(rows[0]||{}).filter(c=>rows.slice(0,200).some(r=>finite(r[c])));
+export function stats(values){
+  const present=values.filter(v=>v!=null&&String(v).trim()!=='');
+  const a=present.filter(finite).map(Number).sort((a,b)=>a-b);
+  const n=a.length,sum=a.reduce((s,x)=>s+x,0),mean=n?sum/n:null;
+  return {count:present.length,unique:new Set(present).size,missing:values.length-present.length,
+    numeric:n>0&&n===present.length,valid:n,sum:n?sum:null,mean,
+    median:n?(a[Math.floor(n/2)]+a[Math.floor((n-1)/2)])/2:null,
+    sd:n>1?Math.sqrt(a.reduce((s,x)=>s+(x-mean)**2,0)/(n-1)):null,min:a[0],max:a.at(-1)};
+}
+export const metrics={mean:'Mean',median:'Median',sd:'Sample SD',min:'Minimum',max:'Maximum',sum:'Sum',count:'Nonempty',missing:'Missing',unique:'Unique',rows:'Rows',columns:'Columns'};
+const metricLabel=x=>x==null?'—':Number.isInteger(x)?x.toLocaleString('en-US'):Number(x.toPrecision(7)).toLocaleString('en-US',{maximumSignificantDigits:7});
+function paired(rows,a,b){
+  let n=0,mx=0,my=0,xx=0,yy=0,xy=0;
+  for(const r of rows){
+    if(!finite(r[a])||!finite(r[b]))continue;
+    const x=+r[a],y=+r[b],dx=x-mx,dy=y-my;
+    n++;mx+=dx/n;my+=dy/n;xx+=dx*(x-mx);yy+=dy*(y-my);xy+=dx*(y-my);
+  }
+  return {n,mx,my,slope:xx?xy/xx:null,r:xx&&yy?Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))):null};
+}
+
 export function renderSVG(rows,options={}){
   if(!Array.isArray(rows)||!rows.length)throw Error('No rows match. Change the filter or dataset.');
   const o={kind:'bar',bins:14,...infer(rows),...options},k=o.kind;
   if(!Object.hasOwn(kinds,k))throw Error('Unknown chart type');
-  const sport=sportOf(k),court=sport!=='Data charts',colors=Object.hasOwn(palettes,o.palette)?palettes[o.palette]:palettes.Lagoon;
+  const sport=sportOf(k),court=['Tennis','Basketball','Football','Soccer'].includes(sport),colors=Object.hasOwn(palettes,o.palette)?palettes[o.palette]:palettes.Lagoon;
   const bins=Math.min(50,Math.max(3,Math.round(+o.bins||14)));
   const categories=[...new Set(rows.map(r=>String(r[o.group]??'')))];
   const index=new Map(categories.map((v,i)=>[v,i]));
@@ -88,7 +113,211 @@ export function renderSVG(rows,options={}){
     return pos;
   };
   function requireData(n){if(!n)throw Error('No usable values. Check column mappings and coordinate range.');used=n}
-  if(spatial(k)||k==='line'||k==='area'){
+  const cols=Object.keys(rows[0]);
+  const multi=Object.hasOwn(catalog['Multiple variables'],k);
+  const fields=multi?[...new Set(o.fields??numericColumns(rows).slice(0,4))]:[];
+  const col=i=>colors[i%colors.length];
+  const short=(t,n=14)=>String(t).length>n?String(t).slice(0,n-1)+'…':String(t);
+  const label=r=>String(r[o.category]??'(blank)');
+  const aggregate=(rs,f)=>{
+    const v=rs.filter(r=>finite(r[f])).map(r=>+r[f]);
+    if(!v.length)return null;
+    const sum=v.reduce((a,b)=>a+b,0);
+    return (o.reduce==='sum'||(!o.reduce&&o.agg==='sum'))?sum:sum/v.length;
+  };
+  function limit(a,n){if(a.length>n)notes.push('First '+n+' of '+a.length);return a.slice(0,n)}
+  function keys(names){
+    const spacing=780/names.length;
+    names.forEach((name,i)=>{
+      const x=30+i*spacing;
+      s+=tip(name,rect(x,455,13,13,col(i))+text(x+19,467,short(name,Math.floor((spacing-20)/8)),13,'start'));
+    });
+  }
+  if(k==='number'||k==='cards'||k==='profile'){
+    if(k==='profile'){
+      const profiles=cols.map(c=>stats(rows.map(r=>r[c])));
+      const totals=[rows.length,cols.length,profiles.filter(p=>p.numeric).length,profiles.reduce((a,p)=>a+p.missing,0)];
+      ['Rows','Columns','Numerical','Missing cells'].forEach((t,i)=>{
+        const x=20+i*201;
+        s+=rect(x,22,191,76,'#eaf5f2',10)+text(x+14,46,t,14,'start')+text(x+14,80,metricLabel(totals[i]),24,'start',col(0));
+      });
+      const offset=Math.min(Math.floor((cols.length-1)/9),Math.max(0,Math.floor(+o.page||0)))*9;
+      const pos=[25,200,274,340,417,498,580,657,737,815];
+      const row=(v,y,head)=>v.map((t,i)=>text(pos[i],y,short(t,i===0?13:i===1?10:9),head?12:12,i===0?'start':'end',head?'#54746a':'#143631')).join('');
+      s+=row(['Column','Type','Missing','Unique','Mean','Median','SD','Min','Max','Sum'],130,true);
+      cols.slice(offset,offset+9).forEach((c,i)=>{
+        const p=profiles[offset+i],y=161+34*i,vals=[p.mean,p.median,p.sd,p.min,p.max,p.sum].map(v=>p.numeric?metricLabel(v):'—');
+        const v=[c,p.numeric?'Number':'Mixed/text',p.missing,p.unique,...vals];
+        s+=tip(v.join(' · '),rect(16,y-21,810,31,i%2?'white':'#f2f6f5')+row(v,y,false));
+      });
+      notes.push('Columns '+(offset+1)+'–'+Math.min(offset+9,cols.length)+' of '+cols.length);
+    }else{
+      const p=stats(rows.map(r=>r[o.value]));
+      p.rows=rows.length;p.columns=cols.length;
+      const names=k==='number'?[Object.hasOwn(metrics,o.metric)?o.metric:'mean']:['mean','median','sd','min','max','sum','count','missing','unique'];
+      names.forEach((key,i)=>{
+        const big=k==='number',w=big?780:252,h=big?350:132,x=30+i%3*264,y=big?50:22+Math.floor(i/3)*143;
+        const v=metricLabel(p[key]);
+        s+=tip(metrics[key]+' · '+v,rect(x,y,w,h,'#edf6f3',14)+text(x+w/2,y+h*.31,metrics[key],big?24:16)+text(x+w/2,y+h*.74,v,Math.min(big?110:38,w/(v.length*.72)),'middle',col(0)));
+      });
+      notes.push(['rows','columns'].includes(o.metric)&&k==='number'?'Filtered dataset':o.value+' · '+p.valid+' numeric · SD uses n−1');
+    }
+  }else if(multi){
+    if(fields.length<2||fields.length>6)throw Error('Select two to six columns.');
+    if(k==='correlation'){
+      const d=350/fields.length;
+      fields.forEach((a,i)=>{
+        s+=text(235,64+d*(i+.5),short(a,22),14,'end')+text(250+d*(i+.5),46,short(a,Math.floor(d/8)),13);
+        fields.forEach((b,j)=>{
+          const {r,n}=paired(rows,a,b),v=r==null?'—':r.toFixed(2),x=250+j*d,y=59+i*d;
+          s+=tip(a+' × '+b+' · r '+v+' · n '+n,rect(x,y,d-2,d-2,'#edf2f3')+'<g opacity="'+Math.abs(r||0)+'">'+rect(x,y,d-2,d-2,r<0?'#bc4d25':'#08796b')+'</g>'+text(x+d/2,y+d/2+5,v,15,'middle',Math.abs(r)>.65?'white':'#153931'));
+        });
+      });
+      notes.push('Pearson r · paired numeric rows · — unavailable');
+    }else if(k==='venn'){
+      if(fields.length>3)throw Error('Select two or three membership columns.');
+      const masks=Array(8).fill(0);
+      for(const r of rows){
+        let mask=0;
+        fields.forEach((f,i)=>{const v=String(r[f]??'').trim().toLowerCase();
+          if(!/^(|0|1|true|false|yes|no)$/.test(v))throw Error('Use 1/0, true/false or yes/no membership columns.');
+          if(/^(1|true|yes)$/.test(v))mask|=1<<i;
+        });masks[mask]++;
+      }
+      const three=fields.length===3;
+      [[330,three?160:220],[510,three?160:220],[420,300]].slice(0,fields.length).forEach(([x,y],i)=>{
+        s+='<circle cx="'+x+'" cy="'+y+'" r="135" fill="'+col(i)+'" fill-opacity=".45" stroke="'+col(i)+'"/>';
+      });
+      const pos=three?[[0,0],[280,140],[560,140],[420,126],[420,365],[333,252],[507,252],[420,210]]:[[0,0],[290,220],[550,220],[420,220]];
+      pos.forEach(([x,y],i)=>{if(i)s+=tip(fields.filter((_,j)=>i&(1<<j)).join(' ∩ ')+' only · '+masks[i],text(x,y,masks[i],21))});
+      keys(fields);notes.push('Exclusive counts · outside '+masks[0]+' · areas illustrative');
+    }else{
+      let gs=groups(rows,o.category);
+      if(gs.every(([v])=>finite(v)))gs.sort((a,b)=>+a[0]-b[0]);
+      const series=gs.map(([name,rs])=>({name,v:fields.map(f=>aggregate(rs,f))}));
+      if(series.some(g=>g.v.includes(null)))throw Error('Each category needs a numeric observation for each selected column.');
+      const stacked=['stackArea','stream','stackBar'].includes(k);
+      const data=limit(series,k==='groupHorizontal'?8:k==='radar'?5:['multiLine','stackArea','stream'].includes(k)?500:16);
+      const n=data.length,all=data.flatMap(g=>g.v);
+      if((stacked||k==='radar')&&all.some(v=>v<0))throw Error('Choose nonnegative values for this chart.');
+      notes.push((o.reduce==='sum'?'Sum':'Mean')+' by '+o.category);
+      if(k==='groupHorizontal'){
+        const range=bounds(all,true),X=scale(range,155,794),step=350/n;
+        for(let i=0;i<=5;i++){
+          const v=range[0]+i*(range[1]-range[0])/5;
+          s+=line(X(v),36,X(v),398)+text(X(v),419,fmt(v),13);
+        }
+        s+=line(X(0),36,X(0),398,'#8ca8a2',1.5);
+        data.forEach(({name,v},i)=>{
+          const y=40+i*step,h=.81*step/v.length;
+          s+=text(144,y+step*.43+4,short(name,16),13,'end');
+          v.forEach((x,j)=>{s+=tip(name+' · '+fields[j]+' · '+fmt(x),rect(Math.min(X(0),X(x)),y+j*h,Math.abs(X(x)-X(0)),h-1,col(j),1))});
+        });
+        keys(fields);
+      }else if(k==='radar'){
+        if(fields.length<3)throw Error('Choose three to six measures for the radar axes.');
+        const maximum=Math.max(...all,1e-12);
+        const point=(i,r)=>[420+Math.sin(i*2*Math.PI/fields.length)*r,224-Math.cos(i*2*Math.PI/fields.length)*r];
+        function ring(v,fill,stroke){return '<polygon points="'+v.map((x,i)=>point(i,x).join(',')).join(' ')+'" fill="'+fill+'" fill-opacity=".18" stroke="'+stroke+'" stroke-width="2"/>'}
+        for(const r of [40,80,120,160])s+=ring(fields.map(()=>r),'none','#cbdeda');
+        fields.forEach((f,i)=>{s+=line(420,224,...point(i,160))+text(...point(i,190),short(f,16))});
+        data.forEach(({name,v},i)=>{s+=tip(name+' · '+v.map(fmt).join(' / '),ring(v.map(a=>160*a/maximum),col(i),col(i)))});
+        keys(data.map(g=>g.name));notes.push('Shared maximum '+fmt(maximum));
+      }else{
+        const total=data.map(g=>g.v.reduce((a,b)=>a+b,0));
+        const max=Math.max(...total);
+        const range=k==='stream'?[-max/2||-1,max/2||1]:stacked?[0,max||1]:bounds(all,true);
+        const Y=axis(range,false),step=720/n,X=i=>82+(i+.5)*step;
+        const base=total.map(t=>k==='stream'?-t/2:0);
+        data.forEach((g,i)=>{if(i%Math.ceil(n/10)===0)s+=text(X(i),418,short(g.name,9),12)});
+        if(['multiLine','stackArea','stream'].includes(k)&&n<2)throw Error('Select an axis with at least two distinct values.');
+        fields.forEach((f,j)=>{
+          const top=data.map((g,i)=>base[i]+g.v[j]),points=top.map((v,i)=>X(i)+','+Y(v));
+          const path=points.join(' ');
+          if(k==='multiLine'||k==='combo'&&j>0)s+='<polyline fill="none" stroke="'+col(j)+'" stroke-width="3" points="'+path+'"/>';
+          if(k==='stream'||k==='stackArea'){
+            const bottom=base.map((v,i)=>X(i)+','+Y(v)).reverse().join(' ');
+            s+='<polygon points="'+path+' '+bottom+'" fill="'+col(j)+'" opacity=".9"/>';
+          }
+          data.forEach(({name,v},i)=>{
+            const a=Y(top[i]),b=Y(base[i]),w=step*.8/(k==='groupBar'?fields.length:1);
+            const bar=['groupBar','stackBar'].includes(k)||k==='combo'&&j===0;
+            const shape=bar?rect(X(i)-step*.4+(k==='groupBar'?w*j:0),Math.min(a,b),w,Math.abs(a-b),col(j),1):
+              '<circle cx="'+X(i)+'" cy="'+a+'" r="'+(n>80?2:4)+'" fill="'+col(j)+'" stroke="white" stroke-width=".6"/>';
+            s+=tip(name+' · '+f+' · '+fmt(v[j]),shape);
+            if(stacked)base[i]=top[i];
+          });
+        });
+        keys(fields);
+      }
+    }
+  }else if(['gantt','bullet','pictogram','horizontal','pyramid','waterfall','diverging','candle'].includes(k)){
+    const dates=k==='gantt'&&rows.some(r=>/^\d{4}-\d\d-\d\d/.test(String(r[o.start])));
+    const date=v=>finite(v)?(dates?NaN:+v):!dates?NaN:/^\d{4}-\d\d-\d\d/.test(String(v))?Date.parse(v):NaN;
+    const data=k==='gantt'?rows.map(r=>[label(r),date(r[o.start]),date(r[o.end])]).filter(([,a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&a<=b):
+      k==='candle'?rows.map(r=>[label(r),...[o.open,o.close,o.low,o.high].map(f=>finite(r[f])?+r[f]:NaN)]).filter(([,a,b,l,h])=>l<=Math.min(a,b)&&h>=Math.max(a,b)):
+      k==='waterfall'?rows.filter(r=>finite(r[o.value])).map(r=>[label(r),+r[o.value]]):
+      groups(rows,o.category).map(([name,rs])=>[name,o.agg==='count'&&k!=='bullet'?rs.length:aggregate(rs,o.value),k==='bullet'?aggregate(rs,o.target):0]).filter(([,a,b])=>a!=null&&b!=null);
+    if(!data.length)throw Error('No valid rows. Check the mapped values and interval ordering.');
+    const waterfall=k==='waterfall';
+    const a=limit(data,waterfall?14:12),vals=a.flatMap(v=>v.slice(1));
+    if(['gantt','candle','waterfall'].includes(k))used=data.length;
+    if(['pictogram','pyramid','bullet'].includes(k)&&vals.some(v=>v<0))throw Error('Use nonnegative measures.');
+    if(waterfall||k==='diverging'||k==='candle'){
+      let running=0;
+      const bars=a.map(([name,v,c,l,h])=>{
+        if(k==='candle')return [name,v,c,l,h];
+        const start=waterfall?running:0;running=start+v;return [name,start,running,start,running];
+      });
+      if(waterfall)bars.push(['Total',0,running,0,running]);
+      const Y=axis(bounds(bars.flatMap(r=>r.slice(1)),k!=='candle'),false),w=720/bars.length;
+      if(k!=='candle')s+=line(82,Y(0),802,Y(0),'#567773',2);
+      bars.forEach(([name,u,v,l,h],i)=>{
+        const x=82+(i+.5)*w;
+        s+=tip(name+' · '+(k==='candle'?[u,v,l,h].map(fmt).join(' / '):fmt(v-u)),
+          (k==='candle'?line(x,Y(l),x,Y(h),'#24403c',2):'')+rect(x-w*.31,Math.min(Y(u),Y(v)),w*.62,Math.max(1,Math.abs(Y(u)-Y(v))),col(waterfall&&i===a.length?2:v<u?1:0)))+text(x,418,short(name,7),12);
+        if(waterfall&&i<bars.length-1)s+=line(x+w*.31,Y(v),x+w*.69,Y(v),'#557578');
+      });
+    }else if(k==='pyramid'){
+      const sum=a.reduce((x,r)=>x+r[1],0);
+      if(!sum)throw Error('Choose a positive total.');
+      a.sort((x,y)=>x[1]-y[1]);let y=0;
+      for(const [i,[name,v]] of a.entries()){
+        const z=Math.sqrt(y*y+v/sum);
+        const pts=[[340-310*y,32+y*375],[340+310*y,32+y*375],[340+310*z,32+z*375],[340-310*z,32+z*375]];
+        s+=tip(name+' · '+fmt(v),'<polygon fill="'+col(i)+'" stroke="white" stroke-width="3" points="'+pts.join(' ')+'"/>')+text(659,55+i*30,short(name,11)+' · '+fmt(v),13,'start',col(i));y=z;
+      }
+    }else{
+      const range=bounds(vals,k!=='gantt'),X=scale(range,207,780),step=350/a.length;
+      const unit=Math.max(1,Math.ceil(range[1]/18));
+      a.forEach(([name,v,b],i)=>{
+        const y=46+(i+.5)*step,h=Math.min(34,step*.63);
+        let mark='',desc=fmt(v);
+        if(k==='pictogram'){
+          for(let t=0;t<v/unit;t++){
+            const x=220+t*31;
+            mark+='<g opacity="'+Math.min(1,v/unit-t)+'"><circle cx="'+x+'" cy="'+(y-7)+'" r="4" fill="'+col(i)+'"/>'+rect(x-6,y-2,12,13,col(i))+'</g>';
+          }
+          mark+=text(810,y+5,fmt(v),13,'end');
+        }else if(k==='bullet'){
+          for(const p of [1,.8,.5])mark+=rect(207,y-h/2,573*p,h,p===1?'#edf2f0':p===.8?'#d6e4e1':'#bdd7d2');
+          mark+=rect(207,y-h/4,X(v)-207,h/2,col(0))+line(X(b),y-h/2,X(b),y+h/2,'#162a32',4);desc+=' · target '+fmt(b);
+        }else{
+          const start=k==='gantt'?v:0,end=k==='gantt'?b:v;
+          mark=rect(Math.min(X(start),X(end)),y-h/2,Math.max(1,Math.abs(X(start)-X(end))),h,col(i));
+          if(k==='gantt')desc=[v,b].map(x=>dates?new Date(x).toISOString().slice(0,10):fmt(x)).join(' → ');
+        }
+        s+=text(190,y+5,short(name,21),14,'end')+tip(name+' · '+desc,mark);
+      });
+      if(k==='bullet')notes.push(o.value+' · black tick = '+o.target+' · bands at 50% and 80% of scale');
+      if(k==='pictogram')notes.push('1 icon = '+unit+' · faded icon = remainder');
+      else for(let i=0;i<=4;i++){
+        const v=range[0]+(range[1]-range[0])*i/4;
+        s+=text(X(v),420,dates?new Date(v).toISOString().slice(0,10):fmt(v),12);
+      }
+    }
+  }else if(spatial(k)||k==='line'||k==='area'){
+
     let data=rows.filter(r=>finite(r[o.x])&&finite(r[o.y])&&(k!=='bubble'||finite(r[o.value])));
     requireData(data.length);
     const heat=k==='heat'||k.endsWith('Heat')||k==='zones';
@@ -134,6 +363,19 @@ export function renderSVG(rows,options={}){
       }
       key+=text(274,472,'0',13,'end')+ramp.map((c,i)=>rect(282+i*40,460,39,12,c,1)).join('')+text(490,472,k==='zones'?'100% made':max+' events',13,'start');
     }else{
+      if(k==='trend'){
+        const p=paired(data,o.x,o.y);
+        if(p.slope==null)throw Error('A trend needs two different X values.');
+        let [a,b]=bounds(data.map(r=>+r[o.x]));
+        const [lo,hi]=bounds(data.map(r=>+r[o.y]));
+        if(p.slope){
+          const u=[lo,hi].map(y=>p.mx+(y-p.my)/p.slope);
+          a=Math.max(a,Math.min(...u));b=Math.min(b,Math.max(...u));
+        }
+        const pred=x=>p.my+p.slope*(x-p.mx);
+        s+=tip('Least squares · slope '+fmt(p.slope),line(X(a),Y(pred(a)),X(b),Y(pred(b)),'#162a32',3));
+        notes.push('Slope '+fmt(p.slope)+' · R² '+(p.r==null?'—':fmt(p.r*p.r)));
+      }
       const connected=k==='line'||k==='area';
       if(connected){
         data.sort((a,b)=>a[o.x]-b[o.x]);
@@ -188,7 +430,7 @@ export function renderSVG(rows,options={}){
       values=groups(data,o.category).map(([label,rs])=>[label,agg==='count'?rs.length:rs.reduce((a,r)=>a+Number(r[o.value]),0)/(agg==='mean'?rs.length:1)]).sort((a,b)=>b[1]-a[1]);
       notes.push(agg==='count'?'Count':agg+' of '+o.value);
     }
-    if(k==='donut'||k==='treemap'){
+    if(k==='pie'||k==='donut'||k==='treemap'){
       if(values.some(v=>v[1]<0))throw Error('Choose a nonnegative measure for proportions.');
       const sum=values.reduce((a,v)=>a+v[1],0);
       if(!sum)throw Error('Proportions need a positive total.');
@@ -197,7 +439,13 @@ export function renderSVG(rows,options={}){
       values.forEach(([name,n],i)=>{
         if(!n)return;
         const p=n/sum,c=colors[i%colors.length],label=name+' · '+fmt(n)+' ('+fmt(100*p)+'%)';
-        if(k==='donut'){
+        if(k==='pie'){
+          const point=t=>[245+175*Math.sin(t*2*Math.PI),227-175*Math.cos(t*2*Math.PI)];
+          const mid=(start+p/2)*2*Math.PI;
+          const shape=p>=1?'<circle cx="245" cy="227" r="175" fill="'+c+'"/>':
+            '<path transform="translate('+(i===0&&o.explode?12*Math.sin(mid):0)+' '+(i===0&&o.explode?-12*Math.cos(mid):0)+')" d="M245 227 L'+point(start)+' A175 175 0 '+(p>.5?1:0)+' 1 '+point(start+p)+'Z" stroke="white" stroke-width="2" fill="'+c+'"/>';
+          s+=tip(label,shape)+rect(475,65+i*42,14,14,c)+text(502,78+i*42,short(name,20)+' · '+fmt(100*p)+'%',15,'start');
+        }else if(k==='donut'){
           const length=2*Math.PI*143;
           s+=tip(label,`<circle transform="rotate(-90 245 227)" cx="245" cy="227" r="143" fill="none" stroke="${c}" stroke-width="67" stroke-dasharray="${p*length} ${length}" stroke-dashoffset="${-start*length}"/>`)+rect(475,65+i*42,14,14,c)+text(502,78+i*42,name.slice(0,21)+' · '+fmt(n),16,'start');
         }else{

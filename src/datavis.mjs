@@ -1,8 +1,8 @@
 // Lazy, local, opt-in renderer. No DOM or network activity on import.
 export async function createDataVis({enabled=false}={}){
   if(enabled!==true)return null;
-  const {renderSVG,kinds,catalog,infer}=await import('./datavis-renderer.mjs');
-  return {renderSVG,kinds,catalog,infer,
+  const {renderSVG,kinds,catalog,infer,stats,metrics,numericColumns}=await import('./datavis-renderer.mjs');
+  return {renderSVG,kinds,catalog,infer,stats,metrics,numericColumns,
     mount(element,rows,options={}){
       const svg=renderSVG(rows,options);
       element.innerHTML=svg;
