@@ -4,6 +4,7 @@ import {tolerance,contactGeometry,eligible,evaluate,preferCandidate} from '../sr
 const sample=(fps,age)=>({pose_fps:fps,frame_age_p95_ms:age,tracking_ready:true});
 test('timing tiers, high frame age and loss',()=>{
  assert.deepEqual([30,23,15,12,8].map(f=>tolerance([sample(f,40)])),[1,1.15,1.3,1.5,1.7]);
+ assert.equal(tolerance([sample(14.8,40),sample(15.1,40)]),1.3);
  assert.equal(tolerance([sample(30,130)]),1.5);
  assert.equal(tolerance([{...sample(10,100),tracking_ready:false}]),1);
 });
