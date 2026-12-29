@@ -119,3 +119,22 @@ if (vis) {
 Use a dedicated empty container. vis.catalog lists the available presets. vis.renderSVG(rows, options) also returns a standalone SVG string. The renderer is vendored from [DataVis](https://github.com/aaron-ragsdale/DataVis/blob/main/charts.mjs) so apps have no runtime dependency on a hosted studio. See its README for field conventions, units and limitations.
 
 For a number tile set `{kind:'number',value:'score',metric:'mean'}`. Use `cards` or `profile` for broader summaries. For a multivariate chart try `{kind:'multiLine',category:'week',fields:['score','defense','passing'],reduce:'mean'}`. The optional module also exposes stats(values), numericColumns(rows) and metrics.
+
+### ReactionTimeCV results
+
+After a round, pass the in-memory event array directly to the optional renderer. Each row has target_x and target_y in 960 × 540 game coordinates, outcome, and reaction_ms. The event and hand fields add detail to individual markers. No CSV conversion or network transfer is needed.
+
+```js
+const vis = await createDataVis({ enabled: true });
+const { all, cells } = vis.reachSummary(events, 3);
+if (all.attempts) {
+  const options = { kind: 'reach', reachMetric: 'targets', grid: 3 };
+  const chart = vis.mount(container, events, options);
+  // When the player changes views
+  chart.update(events, { ...options, reachMetric: 'relative' });
+  // When leaving the results screen
+  chart.destroy();
+}
+```
+
+Use vis.reachMeasures for the available views. Only hit_green and miss_green events enter these maps. Timing uses positive hit times. A red penalty or incorrect choice is separate from a missed green target. The relative view compares each zone with the median of the supplied timed hits.
