@@ -138,3 +138,40 @@ if (all.attempts) {
 ```
 
 Use vis.reachMeasures for the available views. Only hit_green and miss_green events enter these maps. Timing uses positive hit times. A red penalty or incorrect choice is separate from a missed green target. The relative view compares each zone with the median of the supplied timed hits.
+
+### Build a results dashboard
+
+Pass one round of event objects to the optional DataVis module. It reads `game_mode` and available columns, calculates summary metrics and suggests views. For other tables it suggests charts from numeric, categorical and coordinate fields.
+
+```js
+import { createDataVis } from 'opensportsense-sdk/datavis';
+
+const vis = await createDataVis({ enabled: true });
+const board = vis.createDashboard({ data: events });
+if (board.views.length) {
+  const chart = board.mount(container);
+  picker.replaceChildren(...board.views.map(v => new Option(v.title, v.id)));
+  picker.onchange = () => chart.select(picker.value);
+  // Call chart.exportSVG() for the current SVG and chart.destroy() on teardown.
+}
+```
+
+Use `board.metrics` for number cards and `board.summary` for the scoring explanation. Only the selected chart renders. For a fixed view use `board.renderSVG(id, { title: 'Round 1' })`.
+
+- To supply a mode when rows lack it, pass `sport: 'reaction', mode: 'memory'` or `preset: 'reaction-memory'`. See `vis.dashboardPresets` for all seven presets. Split mixed modes before building a dashboard.
+- To add a chart, include `charts` as below. Omit `preset: 'custom'` to keep the suggested charts alongside it. Set `autoSuggest: false` to skip automatic suggestions.
+- Set `allowCustomization: false` to ignore render overrides or `allowExport: false` to disable the mounted export helper. These options control the UI and do not restrict access to underlying data.
+
+```js
+const speed = vis.createDashboard({
+  data: trials,
+  preset: 'custom',
+  charts: [{
+    id: 'speed', title: 'Mean speed by player', kind: 'bar',
+    category: 'player', value: 'speed', agg: 'mean',
+    filter: row => row.speed > 0
+  }]
+});
+```
+
+Memory and Switch count correct selections divided by all correct and wrong selections, including retries. Their maps show wrong choices without changing source rows. Classic excludes red penalties from green hit rate. Shuffle logs completed reaches only, so its dashboard omits miss and hit-rate estimates. Reaction maps expect target coordinates in the 960 × 540 game space. Timing uses positive reaction_ms on correct hits.
