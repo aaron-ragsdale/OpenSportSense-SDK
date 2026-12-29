@@ -92,15 +92,21 @@ function paired(rows,a,b){
 }
 
 // ReactionTimeCV stores the target center in game pixels, independent of camera resolution.
+function validReach(r){
+  return ['hit_green','miss_green'].includes(r.outcome)&&finite(r.target_x)&&finite(r.target_y)&&r.target_x>=0&&r.target_x<=960&&r.target_y>=0&&r.target_y<=540;
+}
+function symbol(x,y,miss,color,r){
+  if(!miss)return `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" stroke="white" stroke-width="2"/>`;
+  const path=`M${x-r} ${y-r}l${2*r} ${2*r}M${x+r} ${y-r}l${-2*r} ${2*r}`;
+  return [r*.97,r*.59].map((sw,i)=>`<path d="${path}" stroke="${i?color:'white'}" stroke-width="${sw}" stroke-linecap="round"/>`).join('');
+}
 export function reachSummary(rows,across=3){
   const cols=[3,4,6].includes(+across)?+across:3,down=cols===6?4:3;
   const cells=Array.from({length:cols*down},()=>({times:[],hits:0,misses:0}));
   const all={times:[],hits:0,misses:0};
   for(const row of rows){
-    if(!['hit_green','miss_green'].includes(row.outcome))continue;
-    if(!finite(row.target_x)||!finite(row.target_y))continue;
+    if(!validReach(row))continue;
     const x=+row.target_x,y=+row.target_y;
-    if(x<0||x>960||y<0||y>540)continue;
     const i=Math.min(cols-1,Math.floor(x*cols/960)),j=Math.min(down-1,Math.floor(y*down/540));
     for(const c of [all,cells[j*cols+i]]){
       if(row.outcome==='miss_green')c.misses++;
@@ -118,7 +124,7 @@ export function reachSummary(rows,across=3){
   }
   return {cells,cols,down,all};
 }
-export const reachMeasures={median:'Median reaction time',mean:'Mean reaction time',rate:'Green hit rate',attempts:'Green targets',misses:'Missed green targets'};
+export const reachMeasures={targets:'Target chart',relative:'Where were you faster?',median:'Median reaction time',mean:'Mean reaction time',rate:'Green hit rate',attempts:'Green targets',misses:'Missed green targets'};
 
 export function renderSVG(rows,options={}){
   if(!Array.isArray(rows)||!rows.length)throw Error('No rows match. Change the filter or dataset.');
@@ -172,30 +178,83 @@ export function renderSVG(rows,options={}){
     const {cells,cols,down,all}=reachSummary(rows,o.grid);
     requireData(all.attempts);
     const mode=Object.hasOwn(reachMeasures,o.reachMetric)?o.reachMetric:'median';
-    const speed=mode==='median'||mode==='mean',rate=mode==='rate';
+    const relative=mode==='relative',speed=relative||mode==='targets'||mode==='median'||mode==='mean',rate=mode==='rate';
     const show=n=>n==null?'—':Math.round(n)+(speed?' ms':rate?'%':'');
-    const peak=Math.max(...cells.map(c=>c[mode]||0),1);
-    const colors=speed?['#087d83','#6ad5c6','#ffe5a0','#ffac7b','#bd4063']:rate?['#bd4063','#ffac7b','#ffe5a0','#6ad5c6','#087d83']:['#ede9ff','#cdc0ff','#9f84f1','#7250cc','#432488'];
-    const labels=speed?['<500','500–649','650–799','800–949','950+ ms']:rate?['<20%','20–39%','40–59%','60–79%','80–100%']:['0','','','','Max '+(peak===1&&!all[mode]?0:peak)];
+    const metric=relative||mode==='targets'?'median':mode;
+    const peak=Math.max(...cells.map(c=>c[metric]||0),1);
+    const colors=relative?['#007962','#98e3cb','#e8e7f5','#bdbbfd','#3437ad']:speed?['#087d83','#6ad5c6','#ffe5a0','#ffac7b','#bd4063']:rate?['#bd4063','#ffac7b','#ffe5a0','#6ad5c6','#087d83']:['#ede9ff','#cdc0ff','#9f84f1','#7250cc','#432488'];
+    const labels=relative?['100+ faster','1–99 faster','Same','1–99 slower','100+ slower']:speed?['<500','500–649','650–799','800–949','950+ ms']:rate?['<20%','20–39%','40–59%','60–79%','80–100%']:['0','','','','Max '+(peak===1&&!all[mode]?0:peak)];
     const w=672/cols,h=378/down;
     s+=text(84,25,all.hits+' hits   ·   '+all.misses+' misses   ·   '+all.times.length+' timed hits',15,'start','#483887');
-    s+=text(756,25,'Overall   '+show(all[mode]),16,'end','#30215e');
+    s+=text(756,25,(relative||mode==='targets'?'Median   ':'Overall   ')+show(all[metric]),16,'end','#30215e');
+    if(mode==='targets'){
+      const dots=rows.filter(validReach).map((r,i)=>{
+        const ms=finite(r.reaction_ms)&&+r.reaction_ms>0?+r.reaction_ms:null;
+        const miss=r.outcome==='miss_green';
+        const color=miss?'#d40938':ms==null?'#59637d':ms<all.median?'#007962':'#3437ad';
+        return {x:84+.7*r.target_x,y:41+.7*r.target_y,miss,color,
+          tag:miss?'Miss':ms==null?'Hit':Math.round(ms)+'',
+          info:['Target '+(r.event??i+1),miss?'Miss':ms==null?'Hit without time':ms+' ms',r.hand,r.target_x+', '+r.target_y].filter(Boolean).join(' · ')};
+      });
+      s+=rect(83,40,674,380,'#c9cde7',9)+rect(85,42,670,376,'#f5f6ff',8);
+      for(const i of [1,2])s+=line(84+224*i,41,84+224*i,419,'#d9dcf1')+line(84,41+126*i,756,41+126*i,'#d9dcf1');
+      // Keep exact locations marked when neighboring targets would cover each other.
+      let leaders='';
+      if(dots.length<=100){
+        const placed=[];
+        for(const p of dots.sort((a,b)=>b.miss-a.miss)){
+          const free=(x,y)=>placed.every(q=>Math.hypot(q.x-x,q.y-y)>22);
+          if(!free(p.x,p.y)){
+            search:for(const radius of [22,30,40,50]){
+              for(let i=0;i<16;i++){
+                const a=p.x+radius*Math.cos(i*Math.PI/8),b=p.y+radius*Math.sin(i*Math.PI/8);
+                if(a<94||a>746||b<52||b>408||!free(a,b))continue;
+                leaders+=line(p.x,p.y,a,b,p.color,2)+symbol(p.x,p.y,false,p.color,4);
+                p.x=a;p.y=b;break search;
+              }
+            }
+          }
+          placed.push(p);
+        }
+      }
+      const occupied=dots.map(p=>[p.x,p.y,11,11]);
+      let tags='',marks='';
+      for(const p of dots.sort((a,b)=>a.miss-b.miss)){
+        const {x,y,miss,tag,color,info}=p;
+        if(o.targetLabels!==false&&dots.length<=100){
+          const half=tag.length*4.5+3;
+          for(const [dx,dy] of [[0,-22],[0,23],[half+13,0],[-half-13,0],[half+8,-18],[-half-8,18],[-half-8,-18],[half+8,18]]){
+            const a=x+dx,b=y+dy;
+            if(a-half<68||a+half>772||b<44||b>419||occupied.some(([u,v,w,h])=>Math.abs(a-u)<half+w&&Math.abs(b-v)<10+h))continue;
+            occupied.push([a,b,half,10]);
+            tags+=line(x,y,a,b,color,1)+'<g data-tip="'+E(info)+'">'+rect(a-half,b-9,2*half,18,'white',4)+'<g font-weight="700">'+text(a,b+5,tag,14,'middle',color)+'</g></g>';
+            break;
+          }
+        }
+        marks+=tip(info,symbol(x,y,miss,color,9));
+      }
+      s+=leaders+tags+marks;
+      for(const [x,c,t,m] of [[114,'#007962','Faster than median'],[357,'#3437ad','At median or slower'],[624,'#d40938','Miss',true]])
+        s+=symbol(x,456,m,c,8)+text(x+17,461,t,15,'start','#30215e');
+      notes.push('Times in ms'+(leaders?' · lines connect crowded targets to their locations':'')+(all.hits>all.times.length?' · gray = untimed hit':''));
+    }else{
     s+=rect(80,37,680,386,'#e5e3f2',14);
     cells.forEach((c,i)=>{
       const a=i%cols,b=Math.floor(i/cols),x=84+a*w,y=41+b*h;
-      const v=c[mode],empty=!c.attempts||v==null;
-      const level=speed?[500,650,800,950].filter(n=>v>=n).length:rate?Math.min(4,Math.floor(v/20)):Math.round(v/peak*4);
+      const v=c[metric],delta=Math.round(v-all.median),empty=!c.attempts||v==null;
+      const level=relative?(delta<=-100?0:delta<0?1:delta===0?2:delta<100?3:4):speed?[500,650,800,950].filter(n=>v>=n).length:rate?Math.min(4,Math.floor(v/20)):Math.round(v/peak*4);
       const color=empty?'#f6f6fc':colors[level],fg=empty?'#645e7d':(speed||rate?level===0||level===4:level>=3)?'white':'#282046';
-      const label=!c.attempts?'—':v==null?'No time':show(v);
+      const label=!c.attempts?'—':v==null?'No time':relative?(delta===0?'Same':Math.abs(delta)+' ms '+(delta<0?'faster':'slower')):show(v);
       const detail=!c.attempts?'No targets':speed?c.times.length+' timed · '+c.misses+' missed':c.hits+' / '+c.attempts+' hits';
       const zone=(down===3?['Top','Middle','Bottom'][b]:'Row '+(b+1))+' '+(cols===3?['left','center','right'][a]:'column '+(a+1));
-      s+=tip(zone+' · '+label+' · '+c.hits+' hits · '+c.misses+' missed · '+c.times.length+' timed',
+      s+=tip(zone+' · '+(relative?show(v)+' · ':'')+label+' · '+c.hits+' hits · '+c.misses+' missed · '+c.times.length+' timed',
         rect(x+2,y+2,w-4,h-4,color,10)+
-        '<g font-weight="700">'+text(x+w/2,y+h/2-1,label,cols===6?17:25,'middle',fg)+'</g>'+
+        '<g font-weight="700">'+text(x+w/2,y+h/2-1,label,relative?(cols===6?11:cols===4?16:21):cols===6?17:25,'middle',fg)+'</g>'+
         text(x+w/2,y+h/2+21,detail,cols===6?10:14,'middle',fg));
     });
     colors.forEach((color,i)=>{s+=rect(107+i*128,436,119,9,color,4)+text(166+i*128,464,labels[i],13)});
     notes.push('Screen view · top left = (0, 0) · '+(speed?'green hits only':rate?'hits ÷ green targets':'counts per zone'));
+    }
   }else if(k==='number'||k==='cards'||k==='profile'){
 
     if(k==='profile'){
@@ -448,11 +507,24 @@ export function renderSVG(rows,options={}){
         s+='<polyline points="'+pts+'" fill="none" stroke="'+colors[0]+'" stroke-width="3"/>';
       }
       const max=data.reduce((m,r)=>Math.max(m,Math.abs(+r[o.value])||0),1);
-      legend=!!o.group&&!connected;
+      const shots=k==='basketball'&&o.made;
+      legend=!shots&&!!o.group&&!connected;
+      if(shots)key+=symbol(328,466,false,'#007962',7)+text(345,471,'Make',15,'start')+symbol(451,466,true,'#d40938',7)+text(468,471,'Miss',15,'start');
       if(data.length>3000)notes.push('First 3,000 markers');
       for(const r of data.slice(0,3000)){
         const radius=k==='bubble'?3+19*Math.sqrt(Math.abs(+r[o.value])/max):connected?3:5;
         const label=[o.group&&r[o.group],(o.xlabel||o.x)+' '+(o.tickLabels?.[r[o.x]-1]??r[o.x]),(o.ylabel||o.y)+' '+r[o.y],k==='bubble'&&o.value+' '+r[o.value]].filter(Boolean).join(' · ');
+        if(shots){
+          const result=String(r[o.made]).trim().toLowerCase();
+          const miss=/^(miss|missed|false|0|no)$/.test(result);
+          const made=/^(made|make|true|1|yes)$/.test(result);
+          if(miss||made){
+            s+=tip((miss?'Miss':'Make')+' · '+label,symbol(X(+r[o.x]),Y(+r[o.y]),miss,miss?'#d40938':'#007962',6));
+            continue;
+          }
+          s+=tip('Unknown result · '+label,symbol(X(+r[o.x]),Y(+r[o.y]),false,'#717783',5));
+          continue;
+        }
         s+=tip(label,`<circle cx="${X(+r[o.x])}" cy="${Y(+r[o.y])}" r="${radius}" fill="${connected?colors[0]:color(r)}" stroke="white" stroke-width="1.3" opacity=".9"/>`);
       }
     }
